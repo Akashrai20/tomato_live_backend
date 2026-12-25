@@ -1,0 +1,63 @@
+# Render Blueprint for Tomato Live (isolated evaluation deployment)
+# Docs: https://render.com/docs/blueprint-spec
+# NOTE: Do NOT reuse WEBHOOK_SECRET=whsec_aiopen_r2_test or ENABLE_EVAL_HOOKS=true in production.
+
+services:
+  - type: keyvalue
+    name: tomato-live-redis
+    plan: free
+    ipAllowList: [] # internal network only
+    maxmemoryPolicy: noeviction # required so Redis Streams & presence keys are not evicted
+
+  - type: web
+    name: tomato-live-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free # upgrade to 'starter' if you want zero cold-start sleep during evaluation
+    healthCheckPath: /readyz
+    autoDeploy: true
+    envVars:
+      - key: ENV
+        value: evaluation
+      - key: INSTANCE_ID
+        value: render-api-1
+      - key: LOG_LEVEL
+        value: info
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: WEBHOOK_REPLAY_STATUS
+        value: "409"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_ISSUER
+        value: tomato-live
+      - key: JWT_AUDIENCE
+        value: tomato-live-api
+      - key: BATCHING_ENABLED
+        value: "true"
+      - key: SURGE_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: DISPATCH_WORKER_COUNT
+        value: "8"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-live-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-live-redis
+          property: connectionString
+
+databases:
+  - name: tomato-live-db
+    databaseName: tomato_live
+    user: tomato
+    plan: free # Postgres 16 managed instance (free tier expires after 30 days)
+    postgresMajorVersion: "16"
