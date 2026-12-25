@@ -30,7 +30,7 @@ flowchart LR
   Redis --> SSE
   SSE --> Clients
   PG --> Support
-  Redis --> Support
+  
 ```
 
 ```mermaid
