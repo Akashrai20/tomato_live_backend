@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tomato
+          POSTGRES_PASSWORD: tomato
+          POSTGRES_DB: tomato_live
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tomato -d tomato_live"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://tomato:tomato@localhost:5432/tomato_live?sslmode=disable
+      REDIS_URL: redis://localhost:6379/0
+      WEBHOOK_SECRET: whsec_aiopen_r2_test
+      JWT_SECRET: ci-test-jwt-secret-key-at-least-32-chars
+      INTEGRATION_TEST: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build binaries
+        run: |
+          go build -o bin/tomato-server ./cmd/server
+          go build -o bin/tomato-simulator ./cmd/simulator
+
+      - name: Fresh migration & audit smoke
+        run: |
+          ./bin/tomato-server migrate
+          ./bin/tomato-server audit
+
+      - name: Unit & integration tests with race detector
+        run: go test -race -v -timeout 5m ./internal/... ./tests/...

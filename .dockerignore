@@ -1,0 +1,12 @@
+.git
+bin
+dist
+artifacts
+*.exe
+*.out
+*.test
+*.log
+.env
+.env.*
+!.env.example
+tmp

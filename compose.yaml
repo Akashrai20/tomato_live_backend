@@ -1,0 +1,103 @@
+name: tomato-live
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tomato}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tomato}
+      POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tomato} -d ${POSTGRES_DB:-tomato_live}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      INSTANCE_ID: "api-1"
+      ENV: ${ENV:-evaluation}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD:-tomato}@postgres:5432/${POSTGRES_DB:-tomato_live}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      RUN_MIGRATIONS: "true"
+      JWT_SECRET: ${JWT_SECRET:-dev-local-jwt-secret-change-in-production-32chars}
+      JWT_ISSUER: tomato-live
+      JWT_AUDIENCE: tomato-live-api
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      WEBHOOK_REPLAY_STATUS: ${WEBHOOK_REPLAY_STATUS:-409}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      BATCHING_ENABLED: ${BATCHING_ENABLED:-true}
+      SURGE_ENABLED: ${SURGE_ENABLED:-true}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      DISPATCH_WORKER_COUNT: "8"
+    ports:
+      - "${API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["ha"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api-1:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      INSTANCE_ID: "api-2"
+      ENV: ${ENV:-evaluation}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD:-tomato}@postgres:5432/${POSTGRES_DB:-tomato_live}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      RUN_MIGRATIONS: "false"
+      JWT_SECRET: ${JWT_SECRET:-dev-local-jwt-secret-change-in-production-32chars}
+      JWT_ISSUER: tomato-live
+      JWT_AUDIENCE: tomato-live-api
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      WEBHOOK_REPLAY_STATUS: ${WEBHOOK_REPLAY_STATUS:-409}
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      BATCHING_ENABLED: ${BATCHING_ENABLED:-true}
+      SURGE_ENABLED: ${SURGE_ENABLED:-true}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      DISPATCH_WORKER_COUNT: "8"
+    ports:
+      - "${API2_PORT:-8081}:8080"
+
+volumes:
+  pgdata:
+  redisdata:
